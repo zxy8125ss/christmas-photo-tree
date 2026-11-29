@@ -263,20 +263,20 @@ const PHOTOS = ["data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAYEBAUE
 // 每个点 [x, y, 基准缩放 s, 倾斜角 r]
 const ANCHORS = [
   // 顶层
-  [360,270,1.00,-3],
-  [272,390,.94, 6],[448,390,.94,-7],
+  [360,272,1.00,-3],
+  [272,388,.94, 6],[448,388,.94,-7],
   // 中层
   [360,430,1.00,-2],
-  [236,535,.90,-6],[318,565,.98, 4],[402,565,.98,-4],[484,535,.90, 7],
+  [236,530,.90,-6],[318,560,.98, 4],[402,560,.98,-4],[484,530,.90, 7],
   // 底层
-  [360,610,1.00, 3],
-  [278,690,.92,-3],[442,690,.92, 5],
-  [196,700,.84, 5],[524,700,.84,-6],
-  [360,750,.96, 3],
-  [240,780,.86,-4],[480,780,.86, 4],
-  // 底部备选（照片很多时继续往下排）
-  [310,810,.90, 2],[410,810,.90,-2],
-  [360,800,.96, 0]
+  [360,608,1.00, 3],
+  [278,680,.92,-3],[442,680,.92, 5],
+  [200,700,.84, 5],[520,700,.84,-6],
+  [360,738,.96, 3],
+  [250,758,.86,-4],[470,758,.86, 4],
+  // 底部备选（照片很多时继续往下排，y 上限压到 800 内避开礼物）
+  [310,768,.88, 2],[410,768,.88,-2],
+  [360,780,.90, 0]
 ];
 const $ = s => document.querySelector(s);
 const svg = $('#cardSvg'), frames = $('#frames'), bulbs = $('#bulbs'), flakes = $('#flakes');
@@ -302,21 +302,66 @@ function ratioOf(idx){
   im.src = src;
   return 3/4; // 先按竖版渲染，异步拿到真实比例后重渲染
 }
-// 目标槽位数量：有照片按照片数，没照片至少 MIN_SLOTS 个占位
-function targetSlotCount(){
-  return Math.max(photos.length, MIN_SLOTS);
+
+/* ---------- 按照片数量动态排版 ----------
+ * 树冠分三层，锚点已按「树顶→树底」排好序。
+ * 照片少时：只取靠上的锚点，并放大相框，让照片撑满树冠而不是缩在树顶。
+ * 照片多时：取更多锚点、缩小相框。
+ * 每个档位：{ upTo: 该档位最多容纳的照片数, scale: 放大系数 }
+ */
+const LAYOUT_TIERS = [
+  { upTo: 1,  scale: 1.62 },
+  { upTo: 2,  scale: 1.34 },
+  { upTo: 3,  scale: 1.20 },
+  { upTo: 4,  scale: 1.10 },
+  { upTo: 5,  scale: 1.00 },
+  { upTo: 6,  scale: 0.94 },
+  { upTo: 8,  scale: 0.90 },
+  { upTo: 10, scale: 0.86 },
+  { upTo: 13, scale: 0.82 },
+  { upTo: 19, scale: 0.80 },
+];
+// 按照片数量取放大系数
+function scaleForCount(n){
+  for(const t of LAYOUT_TIERS){ if(n <= t.upTo) return t.scale; }
+  return 0.80;
 }
-// 生成相框布局：槽位数 = targetSlotCount，超锚点上限则只用到上限
+// 相框基础宽（竖版基准，横版会按比例换算）
+const BASE_W = 76, BASE_H = 104;
+// 目标槽位数量：有照片按照片数（不再强制 MIN_SLOTS 占位），清空才用 MIN_SLOTS
+function targetSlotCount(){
+  return photos.length > 0 ? photos.length : MIN_SLOTS;
+}
+// 生成相框布局：槽位数 = targetSlotCount，按照片数量放大相框
+// 关键：从全部锚点里「均匀抽样」取 n 个，并把它们的 y 重新均匀分布到
+// 「安全带」[Y_TOP, Y_BOTTOM] 内，让相框从上到下铺满树冠中部，
+// 既不挤在树顶、也不压到星星(上方)和礼物/树干(下方)。
+const Y_TOP = 258, Y_BOTTOM = 700; // 相框中心 y 的安全范围（避开顶部星星和底部礼物）
 function buildSlots(){
   const n = Math.min(targetSlotCount(), ANCHORS.length);
+  const amp = scaleForCount(photos.length || MIN_SLOTS);
   SLOTS = [];
   for(let i=0;i<n;i++){
-    const [x,y,s,r] = ANCHORS[i];
+    // y 重新映射到安全带：第 i 个相框的 y 均匀分布在 [Y_TOP, Y_BOTTOM]
+    const t = n === 1 ? 0.5 : i / (n - 1);
+    const y = Y_TOP + t * (Y_BOTTOM - Y_TOP);
+    // x 左右交替（zigzag）：奇数张时正中间一张居中，其余按「左、右、左、右…」交替，
+    // 保证左右视觉平衡。摆动幅度随 t 增大（贴合三角形树冠下宽上窄）
+    let dir = 0, center = false;
+    if(n % 2 === 1 && i === Math.floor(n/2)){ center = true; }
+    else {
+      // 计算去掉中间张后的左右序号，实现真正交替
+      let sideIdx = (n % 2 === 1 && i > Math.floor(n/2)) ? (i - 1) : i;
+      dir = (sideIdx % 2 === 0) ? -1 : 1;
+    }
+    const spread = 45 + t * 165; // 顶部摆动小、底部摆动大
+    const x = 360 + dir * spread;
+    const r = center ? 0 : (dir * (2 + t * 5));
     const ratio = photos[i] ? ratioOf(i) : (3/4);
     let w,h;
-    if(ratio >= 1){ w = 76; h = Math.max(52, Math.min(76, 76/ratio)); }
-    else { h = 104; w = Math.max(52, Math.min(76, 104*ratio)); }
-    SLOTS.push([x, y, s, r, w, h]);
+    if(ratio >= 1){ w = BASE_W * amp; h = Math.max(BASE_H*0.5, Math.min(BASE_H, (BASE_W*amp)/ratio)); }
+    else { h = BASE_H * amp; w = Math.max(BASE_W*0.5, Math.min(BASE_W, (BASE_H*amp)*ratio)); }
+    SLOTS.push([x, y, 0.92 * amp, r, w, h]);
   }
 }
 
@@ -324,7 +369,7 @@ function buildSlots(){
 function frameNode(i){
   const [x,y,s,r,w,h] = SLOTS[i];
   const g = el('g',{class:'frame',transform:`translate(${x},${y}) rotate(${r}) scale(${s})`,'data-i':i});
-  const pad = 8, rope = 16; // 白卡比照片多 pad，挂绳在卡片上方 rope
+  const pad = 5, rope = 14; // 白边压缩到 5px，照片更大更饱满
   const cw = w+pad*2, ch = h+pad*2; // 白卡尺寸
   // 挂绳（挂在白卡上沿中心上方）
   g.appendChild(el('path',{d:`M0 ${-ch/2-rope} L0 ${-ch/2}`,stroke:'#c9a55c','stroke-width':'1.4'}));
