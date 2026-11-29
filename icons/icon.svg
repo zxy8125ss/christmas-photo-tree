@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#1B5E43"/>
+      <stop offset="1" stop-color="#0D3326"/>
+    </linearGradient>
+    <linearGradient id="tree" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#4EA97C"/>
+      <stop offset="1" stop-color="#1F5E40"/>
+    </linearGradient>
+    <linearGradient id="star" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFE38A"/>
+      <stop offset="1" stop-color="#C98F2B"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="512" height="512" rx="112" fill="url(#bg)"/>
+  <circle cx="256" cy="140" r="118" fill="#F4D98C" opacity="0.10"/>
+
+  <!-- 树干（上移紧贴树底，盖过树冠底缘消除细缝） -->
+  <rect x="234" y="322" width="44" height="100" rx="9" fill="#8A5A32"/>
+  <rect x="234" y="322" width="44" height="18" rx="9" fill="#6B4423"/>
+
+  <!-- 三层树冠（逐层叠加，轮廓紧凑） -->
+  <path d="M256 96 L334 214 L286 214 L350 340 L162 340 L226 214 L178 214 Z" fill="url(#tree)"/>
+  <!-- 层间阴影，让层次更立体 -->
+  <path d="M178 214 L226 214 L286 214 L334 214 L256 320 Z" fill="#0D3326" opacity="0.14"/>
+  <path d="M226 214 L286 214 L256 320 Z" fill="#000000" opacity="0.06"/>
+
+  <!-- 顶星（位于树顶正上方，五角星） -->
+  <path d="M256 60 L270 92 L304 94 L278 116 L284 150 L256 132 L228 150 L234 116 L208 94 L242 92 Z" fill="url(#star)"/>
+  <circle cx="256" cy="108" r="4.5" fill="#FFF6DA"/>
+
+  <!-- 彩球装饰（全部在树内） -->
+  <circle cx="216" cy="232" r="13" fill="#E86A5A"/>
+  <circle cx="300" cy="258" r="13" fill="#F4D98C"/>
+  <circle cx="248" cy="322" r="11" fill="#E86A5A"/>
+  <circle cx="292" cy="176" r="10" fill="#F4D98C"/>
+  <circle cx="232" cy="180" r="8" fill="#8FD3A8"/>
+  <circle cx="306" cy="306" r="9" fill="#8FD3A8"/>
+
+  <!-- 飘雪星点 -->
+  <circle cx="120" cy="118" r="5" fill="#FFFFFF" opacity="0.85"/>
+  <circle cx="396" cy="96" r="4" fill="#FFFFFF" opacity="0.7"/>
+  <circle cx="404" cy="398" r="5" fill="#FFFFFF" opacity="0.6"/>
+  <circle cx="96" cy="358" r="4" fill="#FFFFFF" opacity="0.55"/>
+  <circle cx="338" cy="418" r="4" fill="#FFFFFF" opacity="0.6"/>
+</svg>
