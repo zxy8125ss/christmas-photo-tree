@@ -183,7 +183,7 @@
         </g>
 
         <!-- 灯串 -->
-        <g id="lights" fill="none" stroke="#8a6a35" stroke-width="1.1" opacity=".75">
+        <g id="lightStrings" fill="none" stroke="#8a6a35" stroke-width="1.1" opacity=".75">
           <path d="M262 300 Q360 350 458 302"/><path d="M228 470 Q360 528 492 470"/>
           <path d="M196 640 Q360 706 524 640"/><path d="M172 770 Q360 828 548 770"/>
         </g>
@@ -288,7 +288,7 @@ let photos = PHOTOS.slice();
 let SLOTS = [];
 let activeSlot = 0, lightsOn = true, fitMode = 'contain';
 // 照片宽高比缓存，key 用槽位下标（避免 dataURL 超长 key）
-const photoRatio = {};
+let photoRatio = {};
 // 已知某张照片的宽高比（若未知返回 null）
 function ratioOf(idx){
   if(photoRatio[idx] != null) return photoRatio[idx];
