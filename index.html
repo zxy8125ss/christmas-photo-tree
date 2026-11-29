@@ -310,17 +310,17 @@ function ratioOf(idx){
  * 每个档位：{ upTo: 该档位最多容纳的照片数, scale: 放大系数 }
  */
 const LAYOUT_TIERS = [
-  { upTo: 1,  scale: 1.62 },
-  { upTo: 2,  scale: 1.34 },
-  { upTo: 3,  scale: 1.20 },
-  { upTo: 4,  scale: 1.10 },
-  { upTo: 5,  scale: 1.00 },
-  { upTo: 6,  scale: 0.94 },
-  { upTo: 8,  scale: 0.88 },
-  { upTo: 10, scale: 0.82 },
-  { upTo: 12, scale: 0.74 },
-  { upTo: 14, scale: 0.68 },
-  { upTo: 19, scale: 0.62 },
+  { upTo: 1,  scale: 1.72 },
+  { upTo: 2,  scale: 1.44 },
+  { upTo: 3,  scale: 1.30 },
+  { upTo: 4,  scale: 1.20 },
+  { upTo: 5,  scale: 1.10 },
+  { upTo: 6,  scale: 1.04 },
+  { upTo: 8,  scale: 0.96 },
+  { upTo: 10, scale: 0.90 },
+  { upTo: 12, scale: 0.82 },
+  { upTo: 14, scale: 0.76 },
+  { upTo: 19, scale: 0.70 },
 ];
 // 按照片数量取放大系数
 function scaleForCount(n){
@@ -328,7 +328,7 @@ function scaleForCount(n){
   return 0.80;
 }
 // 相框基础宽（竖版基准，横版会按比例换算）
-const BASE_W = 76, BASE_H = 104;
+const BASE_W = 88, BASE_H = 120;
 // 目标槽位数量：有照片按照片数（不再强制 MIN_SLOTS 占位），清空才用 MIN_SLOTS
 function targetSlotCount(){
   return photos.length > 0 ? photos.length : MIN_SLOTS;
@@ -441,9 +441,11 @@ function buildSlots(){
       if(cnt === 1){
         x = TREE_CX; r = 0;
       } else {
-        // 相框中心在 [-(half-w/2-12), +(half-w/2-12)] 内均匀分布，居中对称
+        // 层内相框沿树冠宽度「均匀分布」（而非贴边），保证相邻相框中心距 >= 相框宽+间隙
         const rel = (c / (cnt - 1)) * 2 - 1;    // -1..1
-        const off = rel * Math.max(0, half - w/2 - 12);
+        // 均匀分布间距：树冠直径减去最宽相框后均分给 (cnt-1) 个间隔
+        const step = Math.max(0, (half * 2 - maxW) / (cnt - 1));
+        const off = rel * (step * (cnt - 1) / 2);
         x = TREE_CX + off;
         r = Math.sign(off) * (1.5 + (y - Y_TOP)/(Y_BOTTOM - Y_TOP) * 2.5);
         if(Math.abs(off) < 0.5) r = 0;
