@@ -316,10 +316,11 @@ const LAYOUT_TIERS = [
   { upTo: 4,  scale: 1.10 },
   { upTo: 5,  scale: 1.00 },
   { upTo: 6,  scale: 0.94 },
-  { upTo: 8,  scale: 0.90 },
-  { upTo: 10, scale: 0.86 },
-  { upTo: 13, scale: 0.82 },
-  { upTo: 19, scale: 0.80 },
+  { upTo: 8,  scale: 0.88 },
+  { upTo: 10, scale: 0.82 },
+  { upTo: 12, scale: 0.74 },
+  { upTo: 14, scale: 0.68 },
+  { upTo: 19, scale: 0.62 },
 ];
 // 按照片数量取放大系数
 function scaleForCount(n){
@@ -336,32 +337,119 @@ function targetSlotCount(){
 // 关键：从全部锚点里「均匀抽样」取 n 个，并把它们的 y 重新均匀分布到
 // 「安全带」[Y_TOP, Y_BOTTOM] 内，让相框从上到下铺满树冠中部，
 // 既不挤在树顶、也不压到星星(上方)和礼物/树干(下方)。
-const Y_TOP = 258, Y_BOTTOM = 700; // 相框中心 y 的安全范围（避开顶部星星和底部礼物）
+const Y_TOP = 272, Y_BOTTOM = 700; // 相框中心 y 的安全范围（避开顶部星星和底部礼物）
+const TREE_CX = 360;              // 树干中心 x（也是整卡中心）
+
 function buildSlots(){
   const n = Math.min(targetSlotCount(), ANCHORS.length);
   const amp = scaleForCount(photos.length || MIN_SLOTS);
   SLOTS = [];
+
+  // 先算每张照片的宽高
+  const dims = [];
   for(let i=0;i<n;i++){
-    // y 重新映射到安全带：第 i 个相框的 y 均匀分布在 [Y_TOP, Y_BOTTOM]
-    const t = n === 1 ? 0.5 : i / (n - 1);
-    const y = Y_TOP + t * (Y_BOTTOM - Y_TOP);
-    // x 左右交替（zigzag）：奇数张时正中间一张居中，其余按「左、右、左、右…」交替，
-    // 保证左右视觉平衡。摆动幅度随 t 增大（贴合三角形树冠下宽上窄）
-    let dir = 0, center = false;
-    if(n % 2 === 1 && i === Math.floor(n/2)){ center = true; }
-    else {
-      // 计算去掉中间张后的左右序号，实现真正交替
-      let sideIdx = (n % 2 === 1 && i > Math.floor(n/2)) ? (i - 1) : i;
-      dir = (sideIdx % 2 === 0) ? -1 : 1;
-    }
-    const spread = 45 + t * 165; // 顶部摆动小、底部摆动大
-    const x = 360 + dir * spread;
-    const r = center ? 0 : (dir * (2 + t * 5));
     const ratio = photos[i] ? ratioOf(i) : (3/4);
     let w,h;
     if(ratio >= 1){ w = BASE_W * amp; h = Math.max(BASE_H*0.5, Math.min(BASE_H, (BASE_W*amp)/ratio)); }
     else { h = BASE_H * amp; w = Math.max(BASE_W*0.5, Math.min(BASE_W, (BASE_H*amp)*ratio)); }
-    SLOTS.push([x, y, 0.92 * amp, r, w, h]);
+    dims.push([w,h]);
+  }
+  const maxW = Math.max(...dims.map(d=>d[0]));
+  const maxH = Math.max(...dims.map(d=>d[1]));
+
+  // 树冠轮廓（对齐 SVG 三层三角形的最外层边界，留安全余量）：
+  // 顶点 y=178（半宽0），树底 y=812（半宽约200），线性插值后乘 0.88 保守系数，
+  // 避免相框旋转后角部超出树冠。
+  function halfAtY(y){
+    const half = 200 * (y - 178) / (812 - 178) * 0.88;
+    return Math.max(18, Math.min(176, half));
+  }
+
+  // 圣诞树分层排布：树冠从上到下逐渐变宽，每层相框数也递增（1,2,2,3,3,4…），
+  // 层内左右对称，末层不满时在树冠宽度内对称收缩。
+  // 照片很少（1~3 张）用单列 zigzag（左右交替），避免"多层各1张堆中轴"。
+  if(n <= 3){
+    SLOTS = new Array(n).fill(null);
+    const yTop = Y_TOP + maxH/2 + 4;
+    const yBot = Y_BOTTOM - maxH/2 - 4;
+    for(let i=0;i<n;i++){
+      const [w,h] = dims[i];
+      const t = n === 1 ? 0.5 : i / (n - 1);
+      const y = yTop + t * (yBot - yTop);
+      const half = halfAtY(y);
+      const isCenter = (n % 2 === 1) && (i === Math.floor(n/2));
+      let x, r;
+      if(isCenter){ x = TREE_CX; r = 0; }
+      else {
+        const sideIdx = (n % 2 === 1 && i > Math.floor(n/2)) ? (i-1) : i;
+        const dir = (sideIdx % 2 === 0) ? -1 : 1;
+        const off = Math.max(0, half - w/2 - 12);
+        x = TREE_CX + dir * off;
+        r = dir * (1.5 + (y - Y_TOP)/(Y_BOTTOM - Y_TOP) * 2.5);
+      }
+      SLOTS[i] = [x, y, 0.92 * amp, r, w, h];
+    }
+    return;
+  }
+
+  // 三角形分层：每层相框数 = 1, 2, 3, 4, …（经典圣诞树形态）。
+  // 层数 L 取满足 L(L+1)/2 >= n 的最小值。
+  // 末层不满时，相框在该层树冠宽度内居中对称铺开（贴合树形）。
+  let L = 1;
+  while(L*(L+1)/2 < n) L++;
+
+  const layers = [];
+  let placed = 0;
+  for(let k=0; k<L && placed<n; k++){
+    const cap = k + 1;
+    const cnt = Math.min(cap, n - placed);
+    const idxs = [];
+    for(let c=0; c<cnt; c++){ idxs.push(placed); placed++; }
+    layers.push(idxs);
+  }
+
+  // 垂直：各层 y 均匀分布 + 碰撞修正
+  const yTop = Y_TOP + maxH/2 + 4;
+  const yBot = Y_BOTTOM - maxH/2 - 4;
+  const Lc = layers.length;
+  const ys = layers.map((_, li)=>{
+    const t = Lc === 1 ? 0.5 : li / (Lc - 1);
+    return yTop + t * (yBot - yTop);
+  });
+  for(let li=1; li<Lc; li++){
+    const prevMaxH = Math.max(...layers[li-1].map(idx=>dims[idx][1]));
+    const curMaxH  = Math.max(...layers[li].map(idx=>dims[idx][1]));
+    const minGap = (prevMaxH + curMaxH)/2 + 9;
+    if(ys[li] - ys[li-1] < minGap) ys[li] = ys[li-1] + minGap;
+  }
+  if(ys[Lc-1] > yBot){
+    const over = ys[Lc-1] - yBot;
+    for(let li=0; li<Lc; li++) ys[li] -= over * (li / Math.max(1, Lc-1));
+  }
+
+  // 逐层生成槽位：层内沿树冠宽度居中对称分布
+  SLOTS = new Array(n).fill(null);
+  for(let li=0; li<Lc; li++){
+    const idxs = layers[li];
+    const cnt = idxs.length;
+    const y = ys[li];
+    const half = halfAtY(y);
+    // 层内相框中心相对中轴的偏移（-1..1 均匀），居中对称
+    idxs.forEach((idx, c) => {
+      const [w,h] = dims[idx];
+      let x, r;
+      if(cnt === 1){
+        x = TREE_CX; r = 0;
+      } else {
+        // 相框中心在 [-(half-w/2-12), +(half-w/2-12)] 内均匀分布，居中对称
+        const rel = (c / (cnt - 1)) * 2 - 1;    // -1..1
+        const off = rel * Math.max(0, half - w/2 - 12);
+        x = TREE_CX + off;
+        r = Math.sign(off) * (1.5 + (y - Y_TOP)/(Y_BOTTOM - Y_TOP) * 2.5);
+        if(Math.abs(off) < 0.5) r = 0;
+      }
+      SLOTS[idx] = [x, y, 0.92 * amp, r, w, h];
+    });
   }
 }
 
