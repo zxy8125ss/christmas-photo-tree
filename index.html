@@ -282,44 +282,40 @@ const $ = s => document.querySelector(s);
 const svg = $('#cardSvg'), frames = $('#frames'), bulbs = $('#bulbs'), flakes = $('#flakes');
 const NS = 'http://www.w3.org/2000/svg';
 const el = (n,a={}) => { const e=document.createElementNS(NS,n); for(const k in a) e.setAttribute(k,a[k]); return e; };
+const MIN_SLOTS = 6; // 清空后仍保留的空相框数量
 let photos = PHOTOS.slice();
-// 当前使用的挂点（由照片数量决定，最多取 ANCHORS 的前 N 个）
+// 相框槽位：下标 = 槽位序号，值 = [x,y,scale,rotate,w,h]
 let SLOTS = [];
-let slotsOrder = [];
 let activeSlot = 0, lightsOn = true, fitMode = 'contain';
-// 每张照片的横竖比缓存 { index: ratio }，ratio = w/h
+// 照片宽高比缓存，key 用槽位下标（避免 dataURL 超长 key）
 const photoRatio = {};
-// 预载照片尺寸的缓存
-function ratioOf(src){
-  if(photoRatio[src]) return photoRatio[src];
-  // 同步无法拿到尺寸，先返回 3/4 竖版默认，异步拿到后重渲染
+// 已知某张照片的宽高比（若未知返回 null）
+function ratioOf(idx){
+  if(photoRatio[idx] != null) return photoRatio[idx];
+  const src = photos[idx];
+  if(!src){ photoRatio[idx]=3/4; return 3/4; }
   const im = new Image();
   im.onload = () => {
     const r = (im.naturalWidth||3)/(im.naturalHeight||4);
-    if(photoRatio[src] !== r){ photoRatio[src]=r; render(); }
+    if(photoRatio[idx] !== r){ photoRatio[idx]=r; render(); }
   };
   im.src = src;
-  return photoRatio[src] || (3/4);
+  return 3/4; // 先按竖版渲染，异步拿到真实比例后重渲染
 }
-// 根据照片数量与横竖比，动态生成相框布局
+// 目标槽位数量：有照片按照片数，没照片至少 MIN_SLOTS 个占位
+function targetSlotCount(){
+  return Math.max(photos.length, MIN_SLOTS);
+}
+// 生成相框布局：槽位数 = targetSlotCount，超锚点上限则只用到上限
 function buildSlots(){
-  const n = Math.min(photos.length, ANCHORS.length);
+  const n = Math.min(targetSlotCount(), ANCHORS.length);
   SLOTS = [];
-  // 确保 slotsOrder 覆盖所有照片
-  if(slotsOrder.length < photos.length){
-    slotsOrder = photos.map((_,i)=>i);
-  }
   for(let i=0;i<n;i++){
     const [x,y,s,r] = ANCHORS[i];
-    const src = photos[slotsOrder[i]];
-    const ratio = src ? ratioOf(src) : (3/4);
-    // 竖版(ratio<1)用竖框，横版(ratio>=1)用横框；框内窗口保持固定面积，长边取基准
+    const ratio = photos[i] ? ratioOf(i) : (3/4);
     let w,h;
-    if(ratio >= 1){ // 横版：宽为基准 76，高按比例（但不小于 52）
-      w = 76; h = Math.max(52, Math.min(76, 76/ratio));
-    } else {       // 竖版：高为基准 104，宽按比例
-      h = 104; w = Math.max(52, Math.min(76, 104*ratio));
-    }
+    if(ratio >= 1){ w = 76; h = Math.max(52, Math.min(76, 76/ratio)); }
+    else { h = 104; w = Math.max(52, Math.min(76, 104*ratio)); }
     SLOTS.push([x, y, s, r, w, h]);
   }
 }
@@ -337,9 +333,8 @@ function frameNode(i){
   g.appendChild(el('rect',{x:-cw/2-1,y:-ch/2-1,width:cw+2,height:ch+2,rx:3,fill:'#3a2a18',opacity:'.22'}));
   // 拍立得白卡
   g.appendChild(el('rect',{class:'framebg',x:-cw/2,y:-ch/2,width:cw,height:ch,rx:3,fill:'#fffdf8',stroke:'#e2d3b4','stroke-width':'.8'}));
-  // 照片窗口（照片区域，白卡内居中，底部留白给拍立得留字）
-  const photoTop = -ch/2 + pad/2;
-  const photoLeft = -w/2;
+  // 照片窗口（居中于白卡，四周均匀留 pad 边）
+  const photoTop = -h/2, photoLeft = -w/2;
   // 衬底：同一张照片铺满后压一层暖白
   g.appendChild(el('image',{class:'photobg',x:photoLeft,y:photoTop,width:w,height:h,href:'',
     preserveAspectRatio:'xMidYMid slice','clip-path':`url(#photoClip${i})`}));
@@ -351,8 +346,8 @@ function frameNode(i){
     stroke:'#fffdf8','stroke-width':'1.6'}));
   g.appendChild(el('rect',{x:photoLeft,y:photoTop,width:w,height:h,rx:2,fill:'none',stroke:'#c9a55c','stroke-width':'.8',opacity:'.6'}));
   // 底部小字装饰
-  g.appendChild(el('path',{d:`M${-w/2} ${ch/2-10} h${w}`,stroke:'#d9c9a8','stroke-width':'.8'}));
-  g.appendChild(el('circle',{cx:0,cy:(ch/2-10),r:2,fill:'#c9a55c'}));
+  g.appendChild(el('path',{d:`M${-w/2} ${ch/2-9} h${w}`,stroke:'#d9c9a8','stroke-width':'.8'}));
+  g.appendChild(el('circle',{cx:0,cy:(ch/2-9),r:2,fill:'#c9a55c'}));
   g.addEventListener('click', ev=>{ ev.stopPropagation(); activeSlot=i; $('#single').click(); });
   return g;
 }
@@ -362,10 +357,11 @@ function setPhoto(g, src, i){
   const bg=g.querySelector('.photobg'), fg=g.querySelector('.photo'),
         tint=g.querySelector('.phototint'), edge=g.querySelector('.photoedge');
   bg.setAttribute('href',src); fg.setAttribute('href',src);
-  const clip = g.querySelector(`#photoClip${i}`) ? '' : '';
+  // 照片窗口：居中于相框，宽度 w、高度 h
+  const px0 = (-w/2).toFixed(2), py0 = (-h/2).toFixed(2);
   if(fitMode==='cover'){
     tint.setAttribute('display','none'); edge.setAttribute('display','none');
-    fg.setAttribute('x',-w/2); fg.setAttribute('y',-h/2+8/2);
+    fg.setAttribute('x',px0); fg.setAttribute('y',py0);
     fg.setAttribute('width',w); fg.setAttribute('height',h);
     fg.setAttribute('preserveAspectRatio','xMidYMid slice');
     fg.setAttribute('clip-path',`url(#photoClip${i})`);
@@ -378,9 +374,9 @@ function setPhoto(g, src, i){
   im.onload=()=>{
     const iw=im.naturalWidth||3, ih=im.naturalHeight||4;
     const sc=Math.min(w/iw,h/ih), dw=iw*sc, dh=ih*sc;
-    const px=(-dw/2).toFixed(2), py=(8/2-dh/2).toFixed(2);
+    const cx=(-dw/2).toFixed(2), cy=(-dh/2).toFixed(2);
     [fg,edge].forEach(n=>{
-      n.setAttribute('x',px); n.setAttribute('y',py);
+      n.setAttribute('x',cx); n.setAttribute('y',cy);
       n.setAttribute('width',dw.toFixed(2)); n.setAttribute('height',dh.toFixed(2));
     });
   };
@@ -399,16 +395,16 @@ function render(){
   frames.innerHTML='';
   const clipDefs = $('#clipDefs');
   clipDefs.innerHTML='';
-  SLOTS.forEach((_,i)=>{
-    const [x,y,s,r,w,h] = SLOTS[i];
+  SLOTS.forEach((slot,i)=>{
+    const [x,y,s,r,w,h] = slot;
     // 为每个相框动态生成 clipPath（照片窗口坐标 = 局部坐标）
     const cp = el('clipPath',{id:`photoClip${i}`});
-    cp.appendChild(el('rect',{x:-w/2, y:-h/2+4, width:w, height:h, rx:2}));
+    cp.appendChild(el('rect',{x:-w/2, y:-h/2, width:w, height:h, rx:2}));
     clipDefs.appendChild(cp);
   });
-  SLOTS.forEach((_,i)=>{
+  SLOTS.forEach((slot,i)=>{
     const g = frameNode(i);
-    const src = photos[slotsOrder[i]] !== undefined ? photos[slotsOrder[i]] : placeholder(i);
+    const src = photos[i] ? photos[i] : placeholder(i);
     setPhoto(g,src,i);
     frames.appendChild(g);
   });
@@ -484,10 +480,9 @@ $('#batch').addEventListener('change',e=>{
   say(`正在导入 ${files.length} 张照片…`);
   readFiles(files, list=>{
     if(!list.length){ say('没有识别到图片'); e.target.value=''; return; }
-    // 批量导入 = 替换整棵树（数量决定相框数）
     photos = list;
-    slotsOrder = list.map((_,i)=>i);
     photoRatio = {};
+    activeSlot = 0;
     render();
     say(`已挂上 ${list.length} 张照片`);
   });
@@ -496,10 +491,10 @@ $('#batch').addEventListener('change',e=>{
 $('#single').addEventListener('change',e=>{
   readFiles(e.target.files, list=>{
     if(!list.length){ e.target.value=''; return; }
-    if(photos.length===0) photos=[];
-    photos[activeSlot]=list[0];
-    slotsOrder = photos.map((_,i)=>i);
-    delete photoRatio[list[0]];
+    // 若当前点击的是空槽（超出 photos 范围），则扩展数组（用 undefined 占位，render 会显示占位符）
+    while(photos.length <= activeSlot) photos.push(undefined);
+    photos[activeSlot] = list[0];
+    delete photoRatio[activeSlot];
     render();
     say('这张已换好');
   });
@@ -512,8 +507,9 @@ $('#lights').addEventListener('click',()=>{
   $('#lights').textContent='灯串：'+(lightsOn?'开':'关');
 });
 $('#shuffle').addEventListener('click',()=>{
-  slotsOrder = photos.map((_,i)=>i);
-  for(let i=slotsOrder.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[slotsOrder[i],slotsOrder[j]]=[slotsOrder[j],slotsOrder[i]];}
+  // 打乱 photos 数组本身
+  for(let i=photos.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[photos[i],photos[j]]=[photos[j],photos[i]];}
+  photoRatio = {};
   render(); say('重新挂了一遍');
 });
 $('#fit').addEventListener('click',()=>{
@@ -522,7 +518,7 @@ $('#fit').addEventListener('click',()=>{
   render();
   say(fitMode==='contain' ? '已改为完整显示，人物不会被裁' : '已改为铺满，边缘会被裁掉');
 });
-$('#clear').addEventListener('click',()=>{ photos=[]; slotsOrder=[]; photoRatio={}; render(); say('照片已清空，点相框即可放新的'); });
+$('#clear').addEventListener('click',()=>{ photos=[]; photoRatio={}; activeSlot=0; render(); say('照片已清空，点空相框即可重新放'); });
 $('#wishInput').addEventListener('input',e=>{ $('#wish').textContent=e.target.value||' '; });
 $('#png').addEventListener('click',()=>exportPNG());
 $('#svg').addEventListener('click',()=>exportSVG());
